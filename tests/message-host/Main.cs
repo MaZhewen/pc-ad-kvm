@@ -39,12 +39,12 @@ class HostTest {
   try {
    Application.EnableVisualStyles();
    Config setting=new Config();
-   setting.EnableEdgeSwitch=false;
+   setting.EdgeMode=EdgeSwitchMode.Off;
    using(SettingsForm form=new SettingsForm(setting,delegate(HotkeyBinding binding){return true;})) {
-    CheckBox edge=FindControl<CheckBox>(form,"启用双次贴边切换");
-    Check(edge!=null && !edge.Checked,"Settings shows disabled edge switching");
-    edge.Checked=true;
-    Button okay=FindControl<Button>(form,"确定");
+    ComboBox edge=FindControl<ComboBox>(form,"EdgeSwitchMode");
+    Check(edge!=null && edge.SelectedIndex==(int)EdgeSwitchMode.Off && edge.Items.Count==3,"Settings shows disabled edge switching");
+    edge.SelectedIndex=(int)EdgeSwitchMode.Single;
+    Button okay=FindControl<Button>(form,"保存设置");
     Button cancel=FindControl<Button>(form,"取消");
     Button openConnection=FindControl<Button>(form,"OpenConnection");
     Check(okay!=null,"Settings has confirm button");
@@ -52,46 +52,46 @@ class HostTest {
     Check(openConnection!=null,"Settings has a connection entry");
     Panel recovery=FindControl<Panel>(form,"断联恢复");
     Panel speed=FindControl<Panel>(form,"鼠标速度");
-    Panel position=FindControl<Panel>(form,"手机位置");
+    Panel position=FindControl<Panel>(form,"设备位置");
     Panel switching=FindControl<Panel>(form,"切换方式");
-    Panel viewport=FindControl<Panel>(form,"SettingsContentViewport");
+    Panel viewport=FindControl<Panel>(form,"SettingsViewport");
     TrackBar slider=FindFirstControl<TrackBar>(form);
-    Check(form.BackColor==Color.FromArgb(244,247,251),"Settings uses a light blue-gray canvas");
-    Check(form.Font.Name=="Microsoft YaHei UI","Settings uses a sans-serif Chinese UI font");
-    Label speedHeading=FindControl<Label>(form,"鼠标速度");
-    Check(speedHeading!=null && speedHeading.Font.Name=="Microsoft YaHei UI",
-     "Settings card headings use the sans-serif UI font");
-    Check(speed!=null && speed.BackColor==Color.White,"Settings uses white section cards");
-    Check(okay.FlatStyle==FlatStyle.Flat && okay.BackColor==Color.FromArgb(37,99,235),
-     "Settings confirm button uses the blue primary style");
+    Check(form.BackColor==Color.White && form.Font.Name=="Microsoft YaHei UI","Settings uses the shared window style");
+    Check(form.AcceptButton==okay && form.CancelButton==cancel, "Settings supports Enter and Escape");
     Check(slider!=null && slider.TickStyle==TickStyle.None,"Settings slider hides redundant ticks");
     Check(recovery!=null && speed!=null && position!=null && switching!=null,"Settings has all sections");
     form.Show(); Application.DoEvents();
     System.Drawing.Rectangle confirmBounds=BoundsIn(form,okay);
     System.Drawing.Rectangle connectionBounds=BoundsIn(form,openConnection);
-    System.Drawing.Rectangle recoveryBounds=BoundsIn(form,recovery);
     System.Drawing.Rectangle cancelBounds=BoundsIn(form,cancel);
     Check(form.ClientRectangle.Contains(confirmBounds),"Settings confirm button fits in dialog");
     Check(form.ClientRectangle.Contains(connectionBounds),"Settings connection entry fits in dialog");
     Check(form.ClientRectangle.Contains(cancelBounds),"Settings cancel button fits in dialog");
-    Check(viewport!=null && viewport.AutoScroll,"Settings content can scroll while the footer stays fixed");
+    Check(viewport.AutoScroll && position.Visible && switching.Visible && recovery.Visible,"Settings shows all options together");
     Check(form.ClientRectangle.Contains(BoundsIn(form,speed)),"Settings speed section fits in dialog");
     Check(form.ClientRectangle.Contains(BoundsIn(form,position)),"Settings phone-position section fits in dialog");
     Check(form.ClientRectangle.Contains(BoundsIn(form,switching)),"Settings switching section fits in dialog");
+    System.Drawing.Rectangle recoveryBounds=BoundsIn(form,recovery);
     Check(form.ClientRectangle.Contains(recoveryBounds),"Settings recovery section fits in dialog");
-    Check(viewport!=null && viewport.ClientRectangle.Contains(BoundsIn(viewport,recovery)),
+    Check(viewport.ClientRectangle.Contains(BoundsIn(viewport,recovery)),
      "Settings recovery section is visible above the fixed footer");
+    string preview=Environment.GetEnvironmentVariable("PCKVM_CAPTURE_SETTINGS_UI");
+    if(!String.IsNullOrEmpty(preview))
+     using(Bitmap bitmap=new Bitmap(form.Width,form.Height)) {
+      form.DrawToBitmap(bitmap,new Rectangle(0,0,bitmap.Width,bitmap.Height));
+      bitmap.Save(preview);
+     }
     okay.PerformClick();
     Application.DoEvents();
-    Check(form.EnableEdgeSwitch,"Settings reads enabled edge option");
+    Check(form.EdgeMode==EdgeSwitchMode.Single,"Settings reads enabled edge option");
     setting.MouseSensitivity=form.MouseSensitivity;
     setting.PhoneOnLeft=form.PhoneOnLeft;
     setting.AllowKillAdb=form.AllowKillAdb;
-    setting.EnableEdgeSwitch=form.EnableEdgeSwitch;
+    setting.EdgeMode=form.EdgeMode;
     setting.SwitchHotkey=form.SwitchHotkey;
     Check(setting.Save(),"confirmed settings save to INI");
     Config saved=Config.Load(null);
-    Check(saved.EnableEdgeSwitch && saved.MouseSensitivity==form.MouseSensitivity
+    Check(saved.EdgeMode==EdgeSwitchMode.Single && saved.MouseSensitivity==form.MouseSensitivity
      && saved.PhoneOnLeft==form.PhoneOnLeft && saved.AllowKillAdb==form.AllowKillAdb
      && saved.SwitchHotkey.ToString()==form.SwitchHotkey.ToString(),"saved settings reload from INI");
    }
@@ -105,6 +105,11 @@ class HostTest {
    Check(modalConnectionApplied,"Settings saves and closes before opening connection");
    using(RecreatedHost host=new RecreatedHost()) {
     IntPtr hwnd=host.Handle;
+    int layoutChanges=0;
+    host.DisplayLayoutChanged+=delegate { layoutChanges++; };
+    Check(PostMessage(hwnd,0x007E,IntPtr.Zero,IntPtr.Zero),"posts display change to hidden host");
+    Application.DoEvents();
+    Check(layoutChanges==1,"hidden host reports display layout change");
     RawInput raw=new RawInput(hwnd);
     raw.Register();
     Check(RawInput.LastRegisterOk,"raw input registers on first handle");
@@ -203,7 +208,7 @@ class HostTest {
      SettingsForm opened=(SettingsForm)dialogField.GetValue(ui);
      Check(!watchdogFired && opened!=null && opened.Visible && settingsHost.Enabled,
       "Settings stays modeless and leaves capture host enabled");
-     FindControl<Button>(opened,"确定").PerformClick();
+     FindControl<Button>(opened,"保存设置").PerformClick();
      Application.DoEvents();
      Check(applied==1 && dialogField.GetValue(ui)==null && settingsHost.SwitchingEnabled,
       "modeless Settings applies and restores shortcut state on confirm");

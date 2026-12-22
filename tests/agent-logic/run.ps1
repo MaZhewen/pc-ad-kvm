@@ -14,6 +14,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $sources = @(
     (Join-Path $PSScriptRoot 'Main.cs'),
     (Join-Path $src 'Config.cs'),
+    (Join-Path $src 'EdgeSwitchMode.cs'),
     (Join-Path $src 'MouseScaler.cs'),
     (Join-Path $src 'KeyMap.cs'),
     (Join-Path $src 'NumpadTranslator.cs'),

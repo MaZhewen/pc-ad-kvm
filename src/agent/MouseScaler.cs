@@ -18,6 +18,7 @@ namespace PcKvm
         double _sensitivity;
         double _resX;
         double _resY;
+        int _wheelRemainder;
 
         public MouseScaler(double sensitivity)
         {
@@ -35,6 +36,7 @@ namespace PcKvm
         {
             _resX = 0;
             _resY = 0;
+            _wheelRemainder = 0;
         }
 
         public int ApplyX(int rawDx)
@@ -44,6 +46,13 @@ namespace PcKvm
             int send = (int)Math.Truncate(_resX);
             _resX -= send;
             return send;
+        }
+
+        public short ApplyWheel(short delta)
+        {
+            int total = _wheelRemainder + delta;
+            _wheelRemainder = total % 120;
+            return (short)(total / 120);
         }
 
         public int ApplyY(int rawDy)

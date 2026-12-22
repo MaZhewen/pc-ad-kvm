@@ -50,6 +50,7 @@ class ConnectionFormTests
     [STAThread]
     static int Main()
     {
+        Application.EnableVisualStyles();
         string folder = AppDomain.CurrentDomain.BaseDirectory;
         string tracePath = Path.Combine(folder, "trace.txt");
         Environment.SetEnvironmentVariable("PCKVM_COORD_TRACE", tracePath);
@@ -69,22 +70,23 @@ class ConnectionFormTests
         try
         {
             form.ShowInTaskbar = false; form.Opacity = 0; form.Show();
-            ComboBox mode = Find<ComboBox>(form, "ConnectionMode");
+            RadioButton usb = Find<RadioButton>(form, "UsbMode");
+            RadioButton wifi = Find<RadioButton>(form, "WifiMode");
             ComboBox devices = Find<ComboBox>(form, "ConnectionDevices");
             TextBox endpoint = Find<TextBox>(form, "ConnectionEndpoint");
             TextBox pairIp = Find<TextBox>(form, "PairIp");
             TextBox pairPort = Find<TextBox>(form, "PairPort");
             TextBox pairCode = Find<TextBox>(form, "PairCode");
             Button pair = Find<Button>(form, "PairDevice");
-            Check(mode != null && devices != null && endpoint != null && pairIp != null
+            Check(usb != null && wifi != null && devices != null && endpoint != null && pairIp != null
                 && pairPort != null && pairCode != null && pair != null,
                 "manual connection and pairing fields are present");
-            Check(mode.SelectedIndex == 1 && mode.Text == "独立 Wi-Fi", "saved WirelessTls opens the independent Wi-Fi setup");
+            Check(wifi.Checked && !usb.Checked, "saved WirelessTls opens the independent Wi-Fi setup");
             Check(form.Controls.Find("ScanPorts", true).Length == 0
                 && form.Controls.Find("CancelScan", true).Length == 0
                 && form.Controls.Find("FindPairPort", true).Length == 0,
                 "no port-scan or port-discovery actions remain");
-            Check(form.BackColor == Color.FromArgb(244, 247, 251)
+            Check(form.BackColor == Color.White
                 && form.Font.Name == "Microsoft YaHei UI"
                 && form.Controls.Find("ConnectionCard", true).Length == 1
                 && Find<Panel>(form, "ConnectionCard").BackColor == Color.White,
@@ -113,11 +115,28 @@ class ConnectionFormTests
                 Device = "Test tablet", Mode = "WirelessTls", Status = "ready", Error = "" };
             form.RenderState(ready);
             Check(Find<Label>(form, "DeviceSummary").Text.Contains("当前控制电脑")
-                && Find<Label>(form, "DeviceSummary").Text.Contains("Test tablet")
+                && Find<Label>(form, "ControlInstructions").Text.Contains("Test tablet")
                 && !Find<Button>(form, "ConnectDevice").Visible
                 && Find<Button>(form, "DisconnectDevice").Visible
                 && !Find<Panel>(form, "DeviceCard").Visible,
                 "ready view identifies device and offers disconnect instead of setup");
+            bool controlRequested = false;
+            form.ControlAndroidRequested += delegate { controlRequested = true; };
+            form.RenderState(ready);
+            Find<Button>(form, "ControlAndroid").PerformClick();
+            Check(controlRequested, "ready view can request Android control");
+            form.RenderState(ready);
+            Label instructions = Find<Label>(form, "SwitchInstructions");
+            Check(instructions.Text.Contains("右侧双次贴边"), "ready view displays default double edge mode");
+            config.EdgeMode = EdgeSwitchMode.Single;
+            config.PhoneOnLeft = true;
+            form.RenderState(ready);
+            Check(instructions.Text.Contains("左侧单次贴边"), "ready view displays configured single edge mode and side");
+            config.EdgeMode = EdgeSwitchMode.Off;
+            form.RenderState(ready);
+            Check(instructions.Text.Contains("贴边切换已关闭"), "ready view displays disabled edge mode");
+            config.EdgeMode = EdgeSwitchMode.Double;
+            config.PhoneOnLeft = false;
             controlling = true;
             form.RenderState(ready);
             Check(Find<Label>(form, "DeviceSummary").Text.Contains("正在控制 Android")
@@ -158,19 +177,34 @@ class ConnectionFormTests
                 "manual disconnect restores connect action and stops recovery");
             Check(!ReadTrace(tracePath).Contains("mdns services"),
                 "opening connection window does not search ports");
-            mode.SelectedIndex = 0;
+            usb.Checked = true;
             Check(!Find<Panel>(form, "ConnectionCard").Visible
                 && !Find<Panel>(form, "PairCard").Visible,
                 "USB hides wireless setup instead of showing disabled forms");
             Check(!endpoint.Enabled && !pairIp.Enabled && !pairPort.Enabled && !pairCode.Enabled && !pair.Enabled,
                 "USB mode disables wireless fields");
-            mode.SelectedIndex = 1;
+            wifi.Checked = true;
+            devices.SelectedIndex = 1;
+            Check(!Find<Panel>(form, "ConnectionCard").Visible, "selected device hides unused endpoint");
+            devices.SelectedIndex = 0;
             Check(!Find<Panel>(form, "PairCard").Visible,
                 "first pairing is collapsed until requested");
             Find<Button>(form, "ShowPairing").PerformClick();
             Check(endpoint.Enabled && pairIp.Enabled && pairPort.Enabled && pairCode.Enabled && pair.Enabled,
                 "wireless mode enables manual fields");
 
+            Check(!endpoint.Visible && !devices.Visible && pair.Visible, "pairing only shows pairing fields");
+            if (!String.IsNullOrEmpty(preview))
+            {
+                using (Bitmap bitmap = new Bitmap(form.Width, form.Height))
+                {
+                    form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+                    bitmap.Save(preview + ".pair.png");
+                }
+            }
+            Find<Button>(form, "PairBack").PerformClick();
+            Check(endpoint.Visible && !pair.Visible, "can return to connection without pairing");
+            Find<Button>(form, "ShowPairing").PerformClick();
             pairIp.Text = "127.0.0.1"; pairPort.Text = ""; pairCode.Text = "001234";
             pair.PerformClick();
             Application.DoEvents();
@@ -190,6 +224,7 @@ class ConnectionFormTests
             int completedPairs = 0;
             connection.PairCompleted += delegate { Interlocked.Increment(ref completedPairs); };
             Environment.SetEnvironmentVariable("PCKVM_COORD_PAIR_DELAY_MS", "400");
+            Find<Button>(form, "ShowPairing").PerformClick();
             pairCode.Text = "001234";
             pair.PerformClick();
             endpoint.Text = "127.0.0.1:40001";

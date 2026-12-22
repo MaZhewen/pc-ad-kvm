@@ -129,7 +129,7 @@ public class Injector {
             while (link.isAlive()) {
                 frame = link.poll();
                 if (frame == null) {
-                    if (direct != null && link.isAlive()) pointer.retryReady(out);
+                    if (link.isAlive()) pointer.retryReady(out);
                     continue;
                 }
                 link.beginProcessing(frame);

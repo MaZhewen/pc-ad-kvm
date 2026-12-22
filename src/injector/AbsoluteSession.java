@@ -37,6 +37,9 @@ public final class AbsoluteSession {
   this.nativeCursor=nativeCursor;
   this.allowed=allowed;
   input=Class.forName("android.view.InputDevice");
+  // Initialize Android's process-wide context on the session thread before
+  // a clipboard frame can start a worker that needs the same context.
+  nativeCursor.prepare();
  }
  boolean isPrepared(int readyEpoch) { return readyEpoch!=0 && readyEpoch==epoch && transform!=null; }
  void retryReady(OutputStream out) throws Exception { if(mouse!=null && transform==null) tryReady(out); }
@@ -50,7 +53,6 @@ public final class AbsoluteSession {
    mouse=new UhidDevice("PC-KVM Absolute Pointer",AbsolutePointer.DESCRIPTOR,0x5680);
    inputDevice=waitForInputDevice();
    mouseDeviceId=(Integer)input.getMethod("getId").invoke(inputDevice);
-   nativeCursor.prepare();
    // Android creates PointerChoreographer's viewport only after the first
    // in-range report. Leave the device out of range until takeover; this
    // is registration setup, not the native icon hiding used for touch drag.

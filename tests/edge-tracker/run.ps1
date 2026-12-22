@@ -16,6 +16,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $sources = @(
     (Join-Path $PSScriptRoot 'Main.cs'),
     (Join-Path $src 'EdgeTracker.cs'),
+    (Join-Path $src 'EdgeSwitchMode.cs'),
     (Join-Path $src 'CursorModel.cs')
 )
 foreach ($s in $sources) { if (-not (Test-Path $s)) { throw "缺少: $s" } }

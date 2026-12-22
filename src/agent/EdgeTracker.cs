@@ -31,6 +31,7 @@ namespace PcKvm
         bool _firstPush;
         bool _movedInward;
         int _firstPushAt;
+        EdgeSwitchMode _edgeMode;
 
         const int RepeatWindowMs = 1200;
         const int InwardDistance = 12;
@@ -42,7 +43,6 @@ namespace PcKvm
 
         public KvmState Current { get; private set; }
         public bool Armed { get; private set; }   // 回程冷却：离开边缘安全带后才重新武装
-        public bool EdgeSwitchEnabled { get; private set; }
 
         public event Action<short, short> EnterTakeover;
         public event Action LeaveTakeover;
@@ -51,7 +51,7 @@ namespace PcKvm
         /// 真值在设备连接时、及每次旋转变化时经 SetPhoneSize 灌入（Task 5B 几何轮询）。
         /// edgeX 约定：触发侧最外侧有效像素列的 x（右挂传桌面宽-1，左挂传 0），见字段注释。</summary>
         public EdgeTracker(int edgeX, int edgeTop, int edgeBottom,
-                           int phoneW, int phoneH, bool phoneRight)
+                           int phoneW, int phoneH, bool phoneRight, EdgeSwitchMode edgeMode = EdgeSwitchMode.Double)
         {
             _edgeX = edgeX;
             _edgeTop = edgeTop;
@@ -61,13 +61,13 @@ namespace PcKvm
             _phoneRight = phoneRight;
             Current = KvmState.Idle;
             Armed = true;
-            EdgeSwitchEnabled = true;
+            _edgeMode = edgeMode;
         }
 
-        public void SetEdgeSwitchEnabled(bool enabled)
+        public void SetEdgeSwitchMode(EdgeSwitchMode mode)
         {
-            if (EdgeSwitchEnabled == enabled) return;
-            EdgeSwitchEnabled = enabled;
+            if (_edgeMode == mode) return;
+            _edgeMode = mode;
             Armed = false;
             _backPush = 0;
             ResetAttempt();
@@ -133,6 +133,8 @@ namespace PcKvm
 
         bool CompleteAttempt(int nowMs)
         {
+            if (_edgeMode == EdgeSwitchMode.Single) return true;
+
             ExpireAttempt(nowMs);
             if (_firstPush && _movedInward)
             {
@@ -159,7 +161,7 @@ namespace PcKvm
 
         public void OnIdleMove(int dx, int dy, int cursorX, int cursorY, int nowMs)
         {
-            if (!EdgeSwitchEnabled) return;
+            if (_edgeMode == EdgeSwitchMode.Off) return;
             const int SAFE = 12;   // 安全带宽度，防止回来瞬间被弹回去
 
             ExpireAttempt(nowMs);
@@ -232,8 +234,7 @@ namespace PcKvm
 
         public void OnTakeoverMove(int rawDx, int rawDy, int vx, int vy, int nowMs)
         {
-            if (Current != KvmState.Takeover) return;
-            if (!EdgeSwitchEnabled) return;
+            if (Current != KvmState.Takeover || _edgeMode == EdgeSwitchMode.Off) return;
 
             ExpireAttempt(nowMs);
             if (_firstPush && (_phoneRight ? vx >= InwardDistance

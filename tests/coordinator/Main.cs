@@ -47,6 +47,7 @@ class CoordinatorTests
             if (snapshot.Desired || snapshot.Ready || snapshot.Error.Length != 0)
                 throw new Exception("manual disconnect did not reset visible state");
             Console.WriteLine("PASS snapshot preserves failure and permits correction during retry wait");
+            VerifyManualEndpoint(trace);
             VerifyUiFailures();
             VerifyDirectRuntime(trace);
             return 0;
@@ -61,6 +62,25 @@ class CoordinatorTests
             new AdbClient(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "adb.exe")),
             new Transport(0), new PointerSession(delegate(byte[] frame) { }),
             delegate { }, delegate(string status) { });
+    }
+
+    static void VerifyManualEndpoint(string trace)
+    {
+        File.WriteAllText(trace, "");
+        ConnectionCoordinator coordinator = Create(new Config { ReconnectSeconds = 60 });
+        const string requested = "192.168.1.55:40002";
+        try {
+            coordinator.Connect("WirelessTls", "", requested);
+            coordinator.Start();
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && !coordinator.Snapshot().Error.Contains(requested))
+                Thread.Sleep(20);
+            string commands = File.ReadAllText(trace);
+            if (!coordinator.Snapshot().Error.Contains(requested) || !commands.Contains("connect " + requested)
+                || commands.Contains("getprop ro.serialno") || commands.Contains(" push "))
+                throw new Exception("manual endpoint must not select another online device: " + commands);
+            Console.WriteLine("PASS unrelated online device ignored after manual connect");
+        } finally { coordinator.Stop(); }
     }
 
     static void VerifyUiFailures()
@@ -80,8 +100,8 @@ class CoordinatorTests
             offline.Start();
             DateTime deadline = DateTime.UtcNow.AddSeconds(3);
             while (DateTime.UtcNow < deadline && offline.Snapshot().Error.Length == 0) Thread.Sleep(20);
-            if (!offline.Snapshot().Error.Contains("未在线"))
-                throw new Exception("offline wireless failure has no retryable error");
+            if (!offline.Snapshot().Error.Contains("启动独立 Wi-Fi 时未能通过 ADB 连接已保存的设备"))
+                throw new Exception("missing ADB at startup was not identified as a bootstrap failure");
             Console.WriteLine("PASS offline wireless failure remains visible for retry");
         } finally { offline.Stop(); }
 
@@ -214,9 +234,12 @@ class CoordinatorTests
                 Write(first, Protocol.EncodePong(1));
                 if (Read(first, 5)[0] != Protocol.MsgSessionReady) throw new Exception("Direct READY not written over TLS");
                 Wait(delegate { return coordinator.IsReady; }, "Direct session never reached ready");
+                Environment.SetEnvironmentVariable("PCKVM_COORD_MODE", "nonadb");
+                if (coordinator.Devices().Count != 0 || !coordinator.Snapshot().Ready)
+                    throw new Exception("Direct session must remain ready with no ADB devices");
+                initialTrace += "devices -l\n";
             }
             Wait(delegate { return !coordinator.IsReady && coordinator.State.Contains("等待重新连接"); }, "EOF did not revoke readiness");
-            Environment.SetEnvironmentVariable("PCKVM_COORD_MODE", "nonadb");
             Interlocked.Exchange(ref healthy, 0);
             using (SslStream second = ConnectDirect(settings))
             {

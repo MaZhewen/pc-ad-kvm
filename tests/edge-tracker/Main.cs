@@ -21,10 +21,11 @@ static class EdgeTest
 
     // 左挂镜像：手机在 PC 左侧 → 从手机【右】边缘入屏（phoneX = phoneW-1 = 3199），
     // 与 PC 相邻的那条边是手机的逻辑右缘。PC 侧 _edgeX = 0（桌面左缘可达列）。
-    static EdgeTracker NewTrackerLeft()
+    static EdgeTracker NewTrackerLeft(EdgeSwitchMode edgeMode = EdgeSwitchMode.Double)
     {
         return new EdgeTracker(edgeX: 0, edgeTop: 0, edgeBottom: 1080,
-            phoneW: 3200, phoneH: 2136, phoneRight: false);
+            phoneW: 3200, phoneH: 2136, phoneRight: false,
+            edgeMode: edgeMode);
     }
 
     /// <summary>严格按 Program.cs 的接线喂事件：先 CursorModel.NextDx 更新虚拟光标，
@@ -569,44 +570,69 @@ static class EdgeTest
 
         {
             EdgeTracker t = NewTracker();
-            t.SetEdgeSwitchEnabled(false);
-            EnterRight(t, 540);
-            Check("D15 disabled PC edge cannot enter", t.Current == KvmState.Idle,
+            t.SetEdgeSwitchMode(EdgeSwitchMode.Single);
+            t.OnIdleMove(5, 0, 3839, 540, 100);
+            Check("D15 changing mode at the PC edge does not enter", t.Current == KvmState.Idle,
                 "state=" + t.Current);
+            t.OnIdleMove(-20, 0, 3819, 540, 200);
+            t.OnIdleMove(20, 0, 3839, 540, 300);
+            Check("D16 one right PC edge push enters", t.Current == KvmState.Takeover,
+                "state=" + t.Current);
+        }
+
+        {
+            EdgeTracker t = NewTracker();
+            CursorModel c = new CursorModel(3200, 2136);
+            t.SetEdgeSwitchMode(EdgeSwitchMode.Single);
             t.ToggleByShortcut(540);
-            Check("D16 shortcut still enters with edge disabled", t.Current == KvmState.Takeover,
+            c.SetPosition(0, 1068);
+            Feed(t, c, 45, 0);
+            Feed(t, c, -45, 0);
+            Feed(t, c, -39, 0);
+            Check("D17 reaching the Android edge and pushing below threshold stays", t.Current == KvmState.Takeover,
                 "state=" + t.Current);
-            t.OnTakeoverMove(-40, 0, 0, 1068, 100);
-            t.OnTakeoverMove(12, 0, 12, 1068, 200);
-            t.OnTakeoverMove(-12, 0, 0, 1068, 300);
-            t.OnTakeoverMove(-40, 0, 0, 1068, 400);
-            Check("D17 disabled phone edge cannot return", t.Current == KvmState.Takeover,
+            Feed(t, c, -1, 0);
+            Check("D18 one Android edge push returns", t.Current == KvmState.Idle && t.BackPush == 40,
+                "state=" + t.Current + " backPush=" + t.BackPush);
+
+            t.OnIdleMove(5, 0, 3839, 540, 400);
+            Check("D18a staying at the PC edge after return does not bounce back", t.Current == KvmState.Idle,
                 "state=" + t.Current);
-            t.ToggleByShortcut(540);
-            Check("D18 shortcut still returns with edge disabled", t.Current == KvmState.Idle,
+        }
+
+        {
+            EdgeTracker t = NewTrackerLeft(edgeMode: EdgeSwitchMode.Single);
+            t.OnIdleMove(-20, 0, 0, 540, 100);
+            Check("D18b one left PC edge push enters", t.Current == KvmState.Takeover,
                 "state=" + t.Current);
         }
 
         {
             EdgeTracker t = NewTrackerLeft();
-            t.SetEdgeSwitchEnabled(false);
-            EnterLeft(t, 540);
-            Check("D18a disabled left PC edge cannot enter", t.Current == KvmState.Idle,
-                "state=" + t.Current);
+            CursorModel c = new CursorModel(3200, 2136);
+            t.SetEdgeSwitchMode(EdgeSwitchMode.Single);
             t.ToggleByShortcut(540);
-            t.OnTakeoverMove(40, 0, 3199, 1068, 100);
-            t.OnTakeoverMove(-12, 0, 3187, 1068, 200);
-            t.OnTakeoverMove(12, 0, 3199, 1068, 300);
-            t.OnTakeoverMove(40, 0, 3199, 1068, 400);
-            Check("D18b disabled left phone edge cannot return", t.Current == KvmState.Takeover,
+            Check("D18c shortcut enters in single edge mode", t.Current == KvmState.Takeover,
+                "state=" + t.Current);
+            c.SetPosition(3199, 1068);
+            Feed(t, c, 40, 0);
+            Check("D18d one right Android edge push returns", t.Current == KvmState.Idle && t.BackPush == 40,
+                "state=" + t.Current);
+        }
+
+        {
+            EdgeTracker t = NewTrackerLeft(edgeMode: EdgeSwitchMode.Single);
+            t.ToggleByShortcut(540);
+            t.ToggleByShortcut(540);
+            Check("D18e shortcut returns in single edge mode", t.Current == KvmState.Idle && t.BackPush == 0,
                 "state=" + t.Current);
         }
 
         {
             EdgeTracker t = NewTracker();
             t.OnIdleMove(5, 0, 3839, 540, 100);
-            t.SetEdgeSwitchEnabled(false);
-            t.SetEdgeSwitchEnabled(true);
+            t.SetEdgeSwitchMode(EdgeSwitchMode.Single);
+            t.SetEdgeSwitchMode(EdgeSwitchMode.Double);
             t.OnIdleMove(-20, 0, 3819, 540, 200);
             t.OnIdleMove(20, 0, 3839, 540, 300);
             Check("D19 enabling clears pending edge push", t.Current == KvmState.Idle,
@@ -615,6 +641,24 @@ static class EdgeTest
             t.OnIdleMove(20, 0, 3839, 540, 500);
             Check("D20 fresh double edge works after enabling", t.Current == KvmState.Takeover,
                 "state=" + t.Current);
+        }
+
+        {
+            EdgeTracker t = NewTrackerLeft(EdgeSwitchMode.Off);
+            t.OnIdleMove(-10, 0, 0, 540, 0);
+            t.OnIdleMove(20, 0, 20, 540, 100);
+            t.OnIdleMove(-20, 0, 0, 540, 200);
+            Check("Off ignores both PC edge pushes", t.Current == KvmState.Idle, "off");
+            t.ToggleByShortcut(540);
+            for (int n = 0; n < 2; n++)
+            {
+                t.OnTakeoverMove(-30, 0, 3169, 540);
+                t.OnTakeoverMove(30, 0, 3199, 540);
+                t.OnTakeoverMove(50, 0, 3199, 540);
+            }
+            Check("Off ignores Android edge pushes", t.Current == KvmState.Takeover, "off");
+            t.ToggleByShortcut(540);
+            Check("Off preserves shortcut return", t.Current == KvmState.Idle, "off");
         }
 
         Console.WriteLine("TOTAL: pass=" + _pass + " fail=" + _fail);

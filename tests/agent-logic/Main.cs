@@ -28,7 +28,7 @@ static class AgentLogicTest
         Config c = P("");
         Check("C1 空文本=默认", c.MouseSensitivity == 0.50 && !c.PhoneOnLeft
             && !c.AllowKillAdb && c.ReconnectSeconds == 5
-            && c.EnableEdgeSwitch
+            && c.EdgeMode == EdgeSwitchMode.Double
             && c.SwitchHotkey.ToString() == "Ctrl+Alt+Space",
             "sens=" + c.MouseSensitivity + " left=" + c.PhoneOnLeft
             + " kill=" + c.AllowKillAdb + " rec=" + c.ReconnectSeconds);
@@ -91,14 +91,19 @@ static class AgentLogicTest
         Check("C6e3 shortcut recorded from key press", canRecord
             && recorded.ToString() == "Ctrl+Alt+Enter", "recorded=" + (canRecord ? recorded.ToString() : "invalid"));
 
-        Check("C6h edge switch can be disabled", !P("EnableEdgeSwitch=false\n").EnableEdgeSwitch,
+        Check("C6h double edge can be disabled", P("EnableEdgeSwitch=false\n").EdgeMode == EdgeSwitchMode.Off,
             "disabled in INI");
-        Check("C6i edge switch can be enabled", P("EnableEdgeSwitch=true\n").EnableEdgeSwitch,
+        Check("C6i double edge can be enabled", P("EnableEdgeSwitch=true\n").EdgeMode == EdgeSwitchMode.Double,
             "enabled in INI");
+        Check("Explicit mode overrides legacy option in either order",
+            P("EdgeSwitchMode=Single\nEnableEdgeSwitch=false").EdgeMode == EdgeSwitchMode.Single
+            && P("EnableEdgeSwitch=true\nEdgeSwitchMode=Off").EdgeMode == EdgeSwitchMode.Off, "migration");
+        Check("Invalid mode preserves legacy preference",
+            P("EnableEdgeSwitch=false\nEdgeSwitchMode=invalid").EdgeMode == EdgeSwitchMode.Off, "migration");
         List<string> edgeWarnings = new List<string>();
         Config invalidEdge = Config.Parse("EnableEdgeSwitch=maybe\n", edgeWarnings);
         Check("C6j invalid edge option retains enabled default",
-            invalidEdge.EnableEdgeSwitch && edgeWarnings.Count == 1,
+            invalidEdge.EdgeMode == EdgeSwitchMode.Double && edgeWarnings.Count == 1,
             "warnings=" + edgeWarnings.Count);
 
         ShortcutKeyGate gate = new ShortcutKeyGate();
@@ -151,7 +156,7 @@ static class AgentLogicTest
         c9.MouseSensitivity = 1.25;
         c9.PhoneOnLeft = true;
         c9.AllowKillAdb = true;
-        c9.EnableEdgeSwitch = false;
+        c9.EdgeMode = EdgeSwitchMode.Single;
         c9.ReconnectSeconds = 12;
         HotkeyBinding custom;
         HotkeyBinding.TryParse("Ctrl+Shift+F12", out custom);
@@ -161,7 +166,7 @@ static class AgentLogicTest
         Check("C9 Save/Load 写回往返", saved9
             && c9b.MouseSensitivity == 1.25 && c9b.PhoneOnLeft
             && c9b.AllowKillAdb && c9b.ReconnectSeconds == 12
-            && !c9b.EnableEdgeSwitch
+            && c9b.EdgeMode == EdgeSwitchMode.Single
             && c9b.SwitchHotkey.ToString() == "Ctrl+Shift+F12",
             "saved=" + saved9 + " sens=" + c9b.MouseSensitivity + " left=" + c9b.PhoneOnLeft
             + " kill=" + c9b.AllowKillAdb + " rec=" + c9b.ReconnectSeconds);
@@ -179,7 +184,7 @@ static class AgentLogicTest
             }
             string text10 = File.ReadAllText(iniPath);
             keys10 = text10.Contains("MouseSensitivity=1.25") && text10.Contains("PhoneSide=Left")
-                && text10.Contains("EnableEdgeSwitch=false")
+                && text10.Contains("EdgeSwitchMode=Single")
                 && text10.Contains("SwitchHotkey=Ctrl+Shift+F12");
         }
         catch (Exception) { }
@@ -199,6 +204,12 @@ static class AgentLogicTest
 
         // ---- S1: 系数 1.0 时逐位透传 ----
         MouseScaler ms = new MouseScaler(1.0);
+        Check("High resolution wheel accumulates one notch",
+            ms.ApplyWheel(30) == 0 && ms.ApplyWheel(30) == 0 && ms.ApplyWheel(30) == 0 && ms.ApplyWheel(30) == 1, "wheel");
+        Check("Wheel preserves signed remainder", ms.ApplyWheel(-150) == -1 && ms.ApplyWheel(30) == 0
+            && ms.ApplyWheel(-110) == 0, "wheel");
+        ms.Reset();
+        Check("New takeover starts with no wheel remainder", ms.ApplyWheel(-10) == 0, "wheel");
         Check("S1 系数1透传", ms.ApplyX(7) == 7 && ms.ApplyX(-3) == -3 && ms.ApplyY(11) == 11,
             "7/-3/11");
 

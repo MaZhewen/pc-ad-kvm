@@ -11,6 +11,7 @@ namespace PcKvm
     class MessageHost : Form
     {
         int _visibilityEpoch;
+        const int WM_DISPLAYCHANGE = 0x007E;
         const int WM_HOTKEY = 0x0312;
         const uint MOD_NOREPEAT = 0x4000;
         const int HotkeyIdA = 0x4B56;
@@ -24,6 +25,7 @@ namespace PcKvm
         [DllImport("user32.dll", SetLastError = true)]
         static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 
+        public event Action DisplayLayoutChanged;
         public event Action ToggleRequested;
         public event Action HandleDestroying;
         public event Action<IntPtr> HandleRecreated;
@@ -57,6 +59,7 @@ namespace PcKvm
                 return;
             }
             base.WndProc(ref m);
+            if (m.Msg == WM_DISPLAYCHANGE && DisplayLayoutChanged != null) DisplayLayoutChanged();
         }
 
         protected override void OnHandleDestroyed(EventArgs e)

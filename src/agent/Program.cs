@@ -30,6 +30,12 @@ namespace PcKvm
         [DllImport("user32.dll")]
         static extern int GetSystemMetrics(int nIndex);
 
+        static Rectangle ReadDesktopBounds()
+        {
+            return new Rectangle(GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        }
+
         const int VK_NUMLOCK = 0x90;
 
         [DllImport("user32.dll")]
@@ -279,25 +285,28 @@ namespace PcKvm
             // edgeX 约定 = 触发侧最外侧"有效像素列"：右侧取 X+W-1（Windows 把光标钳在最后一列内），
             // 左侧取 X。edgeBottom 是**开区间**（EdgeTracker.cs 判定为 cursorY >= _edgeBottom 时拒绝），
             // 故直接传桌面高度对应的 Y+H。
-            int screenX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            int screenY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            int screenW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-            int screenH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            Rectangle desktop = ReadDesktopBounds();
             // 尺寸是判成败的判据：它必须为正。原点**允许为负**（左/上方挂显示器时就是负的），
             // 所以原点不能拿 <= 0 当"失败"——只有尺寸坏了才整体回退，且回退时原点必须归零。
-            if (screenW <= 0 || screenH <= 0)
-            {
-                screenX = 0; screenY = 0; screenW = 3840; screenH = 1080;
-            }
-            log.WriteLine("# 桌面几何 x=" + screenX + " y=" + screenY + " "
-                          + screenW + "x" + screenH
+            if (desktop.Width <= 0 || desktop.Height <= 0)
+                desktop = new Rectangle(0, 0, 3840, 1080);
+            log.WriteLine("# 桌面几何 x=" + desktop.X + " y=" + desktop.Y + " "
+                          + desktop.Width + "x" + desktop.Height
                           + "，手机在" + (cfg.PhoneOnLeft ? "左" : "右") + "侧");
 
             EdgeTracker tracker = new EdgeTracker(
-                edgeX: cfg.PhoneOnLeft ? screenX : screenX + screenW - 1,
-                edgeTop: screenY, edgeBottom: screenY + screenH,
-                phoneW: 2136, phoneH: 3200, phoneRight: !cfg.PhoneOnLeft);
-            tracker.SetEdgeSwitchEnabled(cfg.EnableEdgeSwitch);
+                edgeX: cfg.PhoneOnLeft ? desktop.Left : desktop.Right - 1,
+                edgeTop: desktop.Top, edgeBottom: desktop.Bottom,
+                phoneW: 2136, phoneH: 3200, phoneRight: !cfg.PhoneOnLeft,
+                edgeMode: cfg.EdgeMode);
+            host.DisplayLayoutChanged += delegate
+            {
+                Rectangle current = ReadDesktopBounds();
+                if (current.Width <= 0 || current.Height <= 0 || desktop == current) return;
+                desktop = current;
+                tracker.SetEdge(cfg.PhoneOnLeft ? desktop.Left : desktop.Right - 1,
+                                desktop.Top, desktop.Bottom, !cfg.PhoneOnLeft);
+            };
 
             host.HandleDestroying += delegate
             {
@@ -442,7 +451,7 @@ namespace PcKvm
                 supp.Release();
                 host.SetStatus("IDLE");
                 transport.SendControl(Protocol.EncodeLeave());
-                // 快捷键回程记 0；贴边回程记第二次外推的实际累积量。
+                // 快捷键回程记 0；贴边回程记录触发切换的外推量。
                 if (cfg.EnableClipboard) transport.Send(Protocol.EncodeClipboardControl(2));
                 log.WriteLine("# LEAVE takeover（回程外推累积 " + tracker.BackPush + "）");
             };
@@ -513,7 +522,7 @@ namespace PcKvm
                         log.WriteLine("# 接管中按钮 flags=0x" + e.ButtonFlags.ToString("X4")
                             + " phone(" + cursor.X + "," + cursor.Y + ")");
 
-                    short wheel = (short)(e.WheelDelta / 120);   // Windows 一格 = 120，HID 一格 = 1
+                    short wheel = scaler.ApplyWheel(e.WheelDelta);   // Windows 一格 = 120，HID 一格 = 1
                     if (wheel != 0) transport.Send(Protocol.EncodeScroll((short)0, wheel));
 
                     if (e.ButtonFlags != 0)
@@ -659,6 +668,14 @@ namespace PcKvm
             trayUi = new TrayUi(host, supp, watchers, coordinator, transport, log, cfg,
                 host.TrySetSwitchHotkey);
             trayUi.Clipboard = clipboard;
+            trayUi.ControlAndroidRequested += delegate
+            {
+                if (tracker.Current != KvmState.Idle || cursor == null || !coordinator.IsReady
+                    || !transport.IsConnected || !pointer.Ready) return;
+                POINT position;
+                GetCursorPos(out position);
+                tracker.ToggleByShortcut(position.Y);
+            };
             trayUi.ReturnToComputerRequested += delegate
             {
                 if (tracker.Current == KvmState.Takeover)
@@ -690,13 +707,13 @@ namespace PcKvm
                     supp.Release();
                     host.SetStatus("IDLE");
                 }
-                tracker.SetEdge(c.PhoneOnLeft ? screenX : screenX + screenW - 1,
-                                screenY, screenY + screenH, !c.PhoneOnLeft);
-                tracker.SetEdgeSwitchEnabled(c.EnableEdgeSwitch);
+                tracker.SetEdge(c.PhoneOnLeft ? desktop.Left : desktop.Right - 1,
+                                desktop.Top, desktop.Bottom, !c.PhoneOnLeft);
+                tracker.SetEdgeSwitchMode(c.EdgeMode);
                 log.WriteLine("# 设置已应用：手机在" + (c.PhoneOnLeft ? "左" : "右")
-                              + "侧（edgeX=" + (c.PhoneOnLeft ? screenX : screenX + screenW - 1) + "）"
+                              + "侧（edgeX=" + (c.PhoneOnLeft ? desktop.Left : desktop.Right - 1) + "）"
                               + " 速度=" + c.MouseSensitivity.ToString("F2")
-                              + " 贴边切换=" + c.EnableEdgeSwitch
+                              + " 贴边切换=" + c.EdgeMode
                               + " 强杀adb=" + c.AllowKillAdb);
             };
 

@@ -635,18 +635,19 @@ namespace PcKvm
                         return new Resolved { Device = matching, Identity = _config.WirelessDeviceSerial, Endpoint = candidate };
                     continue;
                 }
-                int onlineWireless = 0;
-                foreach (AdbDevice listed in after) if (listed.IsOnline && !listed.IsUsb) onlineWireless++;
                 foreach (AdbDevice d in after)
                 {
-                    if (!d.IsOnline || d.IsUsb) continue;
-                    if (_config.WirelessDeviceSerial.Length == 0 && d.Serial != candidate && onlineWireless != 1) continue;
-                    Resolved checkedDevice = CheckIdentity(d, candidate, manual, cancel);
-                    if (checkedDevice != null) return checkedDevice;
+                    if (!d.IsOnline || d.IsUsb || d.Serial != candidate) continue;
+                    return CheckIdentity(d, candidate, manual, cancel);
                 }
             }
+            if (endpoint.Length > 0 && manual)
+            {
+                PublishFailure("未能连接到指定的无线设备 " + endpoint + "，请核对无线调试连接地址和设备身份。", cancel);
+                return null;
+            }
             PublishFailure(_config.WirelessDeviceSerial.Length == 0 ? "需要选择无线设备或输入连接端口"
-                : "已配对设备未在线；检查无线调试或更新连接端口", cancel);
+                : "启动独立 Wi-Fi 时未能通过 ADB 连接已保存的设备。请开启无线调试并核对连接地址，或通过已授权的 USB 连接启动。", cancel);
             return null;
         }
 

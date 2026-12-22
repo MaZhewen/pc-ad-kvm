@@ -2,8 +2,8 @@ import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
 public class SessionTestMain {
  static final class NativeIcon implements NativeCursor.Control {
-  boolean result=true,hidden; int device=-1,restored,closed;
-  public void prepare() { }
+  boolean result=true,hidden; int device=-1,prepared,restored,closed;
+  public void prepare() { prepared++; }
   public boolean hide(int id) { device=id; hidden=result; return result; }
   public void restore() { hidden=false; restored++; }
   public void close() { hidden=false; closed++; }
@@ -34,6 +34,8 @@ public class SessionTestMain {
   Touch touch=new Touch(); Cursor cursor=new Cursor(); NativeIcon icon=new NativeIcon();
   touch.icon=icon;
   AbsoluteSession s=new AbsoluteSession(touch,cursor,icon); s.mouseDeviceId=41;
+  eq(icon.prepared,1);
+  System.out.println("PASS native cursor prepares before input or clipboard frames can be handled");
   s.active=true; s.x=100; s.y=200;
   button(s,1,1); eq(s.buttons,0); button(s,1,0); eq(s.buttons,0);
   button(s,1,1); eq(s.buttons,0); button(s,1,0); eq(touch.calls.toString(),"DUDU"); eq(s.buttons,0);

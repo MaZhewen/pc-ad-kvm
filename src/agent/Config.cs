@@ -32,7 +32,7 @@ namespace PcKvm
         public bool PhoneOnLeft = false;      // false = 手机在 PC 右侧（阶段二行为）
         public bool AllowKillAdb = false;
         public int ReconnectSeconds = 5;
-        public bool EnableEdgeSwitch = true;
+        public EdgeSwitchMode EdgeMode = EdgeSwitchMode.Double;
         public bool EnableClipboard = true;
         public HotkeyBinding SwitchHotkey = HotkeyBinding.Default;
         public string ConnectionMode = "Usb";
@@ -50,6 +50,7 @@ namespace PcKvm
             Config c = new Config();
             if (text == null) return c;
 
+            bool hasEdgeMode = false;
             string[] lines = text.Replace("\r", "").Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
@@ -110,10 +111,19 @@ namespace PcKvm
                     if (TryParseBool(v, out b)) c.EnableClipboard = b;
                     else Warn(warnings, "EnableClipboard 无效，使用默认 true");
                 }
+                else if (Same(k, "EdgeSwitchMode"))
+                {
+                    if (Same(v, "Off")) c.EdgeMode = EdgeSwitchMode.Off;
+                    else if (Same(v, "Single")) c.EdgeMode = EdgeSwitchMode.Single;
+                    else if (Same(v, "Double")) c.EdgeMode = EdgeSwitchMode.Double;
+                    else { Warn(warnings, "EdgeSwitchMode 无效（需要 Off/Single/Double）"); continue; }
+                    hasEdgeMode = true;
+                }
                 else if (Same(k, "EnableEdgeSwitch"))
                 {
                     bool b;
-                    if (TryParseBool(v, out b)) c.EnableEdgeSwitch = b;
+                    if (hasEdgeMode) continue;
+                    if (TryParseBool(v, out b)) c.EdgeMode = b ? EdgeSwitchMode.Double : EdgeSwitchMode.Off;
                     else Warn(warnings, "EnableEdgeSwitch=" + v + " 无效，使用默认 true");
                 }
                 else if (Same(k, "ConnectionMode"))
@@ -180,14 +190,14 @@ namespace PcKvm
                 sb.AppendLine("; AllowKillAdb: true | false，默认 false（会打断本机其它用 adb 的工具）");
                 sb.AppendLine("; ReconnectSeconds: " + ReconnectSecondsMin + "–" + ReconnectSecondsMax + "，默认 5");
                 sb.AppendLine("; SwitchHotkey: Ctrl/Alt 加一个按键，可加 Shift；默认 Ctrl+Alt+Space");
-                sb.AppendLine("; EnableEdgeSwitch: true | false，默认 true（双向双次贴边切换）");
+                sb.AppendLine("; EdgeSwitchMode: Off | Single | Double，默认 Double");
                 sb.AppendLine();
                 sb.AppendLine("MouseSensitivity=" + MouseSensitivity.ToString("F2", CultureInfo.InvariantCulture));
                 sb.AppendLine("PhoneSide=" + (PhoneOnLeft ? "Left" : "Right"));
                 sb.AppendLine("AllowKillAdb=" + (AllowKillAdb ? "true" : "false"));
                 sb.AppendLine("ReconnectSeconds=" + ReconnectSeconds);
                 sb.AppendLine("SwitchHotkey=" + SwitchHotkey);
-                sb.AppendLine("EnableEdgeSwitch=" + (EnableEdgeSwitch ? "true" : "false"));
+                sb.AppendLine("EdgeSwitchMode=" + EdgeMode);
                 sb.AppendLine("EnableClipboard=" + (EnableClipboard ? "true" : "false"));
                 sb.AppendLine("ConnectionMode=" + ConnectionMode);
                 sb.AppendLine("AdbPath=" + AdbPath);

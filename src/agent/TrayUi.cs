@@ -34,6 +34,7 @@ namespace PcKvm
         /// 应用行为（改速度、换跨越边）由 Program.cs 订阅处理——它才持有 scaler/tracker/supp。
         /// 本类只做界面与持久化，不碰运行时状态。</summary>
         public event Action<Config> SettingsApplied;
+        public event Action ControlAndroidRequested;
         public event Action ReturnToComputerRequested;
 
         public TrayUi(MessageHost host, Suppressor supp, Watchers watchers, ConnectionCoordinator connection,
@@ -72,7 +73,10 @@ namespace PcKvm
             settings.Click += delegate { OpenSettings(); };
             MenuItem connect = new MenuItem("设备与连接…");
             connect.Click += delegate { OpenConnection(); };
-            Tray.DoubleClick += delegate { OpenConnection(); };
+            connect.DefaultItem = true;
+            Tray.MouseClick += delegate(object sender, MouseEventArgs e) {
+                if (e.Button == MouseButtons.Left) OpenConnection();
+            };
 
             MenuItem quit = new MenuItem("退出");
             quit.Click += delegate { Application.Exit(); };
@@ -88,7 +92,7 @@ namespace PcKvm
                 _transport.Send(Protocol.EncodeClipboardControl((byte)(_cfg.EnableClipboard && Clipboard != null ? 1 : 0)));
                 if (!_cfg.Save()) _log.WriteLine("# 剪贴板开关配置保存失败");
             };
-            Tray.ContextMenu = new ContextMenu(new MenuItem[] { status, connect, settings, clipboardToggle, clipboardStatus, quit });
+            Tray.ContextMenu = new ContextMenu(new MenuItem[] { status, connect, settings, new MenuItem("-"), clipboardToggle, clipboardStatus, new MenuItem("-"), quit });
             _statusTimer = new System.Windows.Forms.Timer { Interval = 250 };
             _statusTimer.Tick += delegate
             {
@@ -129,7 +133,13 @@ namespace PcKvm
             }
             _connectionDialog = new ConnectionForm(_connection, _cfg,
                 delegate { return _supp.IsEngaged; },
-                delegate { return _host.SwitchingEnabled && _host.IsSwitchHotkeyActive; });
+                delegate { return _host.SwitchingEnabled && _host.IsSwitchHotkeyActive; },
+                delegate { return _host.SwitchingEnabled && _host.InputReady; });
+            if (Tray != null) _connectionDialog.Icon = Tray.Icon;
+            _connectionDialog.ControlAndroidRequested += delegate {
+                Action requested = ControlAndroidRequested;
+                if (requested != null && _host.SwitchingEnabled && _host.InputReady) requested();
+            };
             _connectionDialog.OpenSettingsRequested += delegate { OpenSettings(); };
             _connectionDialog.ReturnToComputerRequested += delegate {
                 Action requested = ReturnToComputerRequested;
@@ -157,6 +167,7 @@ namespace PcKvm
             try
             {
                 form = new SettingsForm(_cfg, _trySwitchHotkey);
+                if (Tray != null) form.Icon = Tray.Icon;
                 _settingsDialog = form;
                 form.FormClosed += delegate
                 {
@@ -169,7 +180,7 @@ namespace PcKvm
                     _cfg.MouseSensitivity = form.MouseSensitivity;
                     _cfg.AllowKillAdb = form.AllowKillAdb;
                     _cfg.PhoneOnLeft = form.PhoneOnLeft;
-                    _cfg.EnableEdgeSwitch = form.EnableEdgeSwitch;
+                    _cfg.EdgeMode = form.EdgeMode;
                     _cfg.SwitchHotkey = form.SwitchHotkey;
                     if (!_cfg.Save())
                         _log.WriteLine("# 配置写盘失败（设置本次仍生效，只是下次启动会丢）");

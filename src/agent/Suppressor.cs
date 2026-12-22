@@ -47,7 +47,9 @@ namespace PcKvm
         int _savedX, _savedY;
         bool _hasSavedCursor;
 
-        public bool IsEngaged { get; private set; }
+        readonly object _clipLock = new object();
+        volatile bool _engaged;
+        public bool IsEngaged { get { return _engaged; } }
         public event Action ForegroundLost;
         public IntPtr OwnWindow { get { return _own; } }
 
@@ -144,7 +146,12 @@ namespace PcKvm
 
             RECT pin;
             pin.Left = cx; pin.Top = cy; pin.Right = cx + 1; pin.Bottom = cy + 1;
-            bool clipped = ClipCursor(ref pin);
+            bool clipped;
+            lock (_clipLock)
+            {
+                clipped = ClipCursor(ref pin);
+                _engaged = clipped;
+            }
             if (!clipped)
             {
                 int err = Marshal.GetLastWin32Error();
@@ -158,7 +165,6 @@ namespace PcKvm
             // IsEngaged 必须在 _log 之前置位：日志写入若抛异常，光标已被钳住而
             // IsEngaged 仍为 false，守卫定时器（!IsEngaged 时提前返回）就被废掉了
             //（Task 7 审查 Minor A1，合并前必修）。
-            IsEngaged = true;
             if (_onSuppress != null) _onSuppress(true);   // 隐藏 PC 光标（仅本窗口范围）
             _log("# 抑制已生效");
 
@@ -168,17 +174,17 @@ namespace PcKvm
         /// <summary>恢复。ClipCursor 的解除必须在最前面，任何情况下都不能让光标留在锁死状态。</summary>
         public void Release()
         {
-            ClipCursor(IntPtr.Zero);
-
-            if (_hasSavedCursor)
+            lock (_clipLock)
             {
-                // 把光标从状态条搬回进接管前的真实位置
-                SetCursorPos(_savedX, _savedY);
-                _hasSavedCursor = false;
+                if (!_engaged) return;
+                ClipCursor(IntPtr.Zero);
+                _engaged = false;
+                if (_hasSavedCursor)
+                {
+                    SetCursorPos(_savedX, _savedY);
+                    _hasSavedCursor = false;
+                }
             }
-
-            if (!IsEngaged) { _hideCapture(); return; }
-            IsEngaged = false;
 
             if (_prevForeground != IntPtr.Zero)
                 SetForegroundWindow(_prevForeground);
